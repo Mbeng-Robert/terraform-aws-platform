@@ -1,0 +1,148 @@
+name: Terraform
+
+# Pull requests: check, scan, and plan - nothing is applied from a PR.
+# Pushes to main (i.e. merged PRs): the apply job runs. Apply never runs on
+# a pull request, and the prod environment should be protected in GitHub
+# (required reviewers) so a human approves before prod changes land.
+
+on:
+  pull_request:
+    paths:
+      - "modules/**"
+      - "environments/**"
+      - "bootstrap/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "modules/**"
+      - "environments/**"
+      - "bootstrap/**"
+      - ".github/workflows/terraform.yml"
+
+permissions:
+  contents: read
+  id-token: write # required for OIDC - GitHub mints a token, AWS exchanges it for the CI role
+  pull-requests: write
+
+concurrency:
+  group: terraform-${{ github.ref }}
+  cancel-in-progress: false # never cancel a Terraform run mid-flight
+
+env:
+  TF_IN_AUTOMATION: "true"
+  AWS_REGION: us-east-1
+
+jobs:
+  check:
+    name: fmt / validate / lint / scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC, no static keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          # Role created from modules/iam/examples/ci-role.
+          role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      - name: Terraform fmt check
+        run: terraform fmt -check -recursive -diff
+
+      - name: Terraform init (no backend) and validate - dev
+        working-directory: environments/dev
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - name: Terraform init (no backend) and validate - prod
+        working-directory: environments/prod
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+      - name: Set up TFLint
+        uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: latest
+
+      - name: TFLint
+        run: |
+          tflint --init
+          tflint --recursive --minimum-failure-severity=warning
+
+      - name: Checkov security scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          framework: terraform
+          soft_fail: false
+
+  plan:
+    name: plan (dev)
+    needs: check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC, no static keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      - name: Terraform init and plan - dev
+        working-directory: environments/dev
+        run: |
+          terraform init
+          terraform plan -no-color -input=false -lock-timeout=5m
+        # The plan output is reviewed in the PR before merge. Prod plans run
+        # the same way from a maintainer's terminal or a manual workflow
+        # dispatch - prod applies are never automatic.
+
+  apply:
+    name: apply (dev, on merge to main)
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Protect this environment in GitHub Settings > Environments with
+    # required reviewers if you want a manual gate before apply.
+    environment: dev
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC, no static keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_CI_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      - name: Terraform init, plan, apply - dev
+        working-directory: environments/dev
+        run: |
+          terraform init
+          terraform plan -no-color -input=false -out=tfplan
+          terraform apply -no-color -input=false tfplan
+        # Applying the saved plan file guarantees AWS gets exactly what the
+        # plan showed - nothing is re-planned at apply time.
