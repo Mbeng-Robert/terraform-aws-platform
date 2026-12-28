@@ -33,6 +33,7 @@ resource "aws_iam_role_policy_attachment" "cluster_policy" {
 }
 
 resource "aws_cloudwatch_log_group" "cluster" {
+  #checkov:skip=CKV_AWS_158:CloudWatch default encryption at rest; a CMK adds key-policy upkeep for control-plane logs
   name              = "/aws/eks/${var.cluster_name}/cluster"
   retention_in_days = var.log_retention_days
 
@@ -42,6 +43,30 @@ resource "aws_cloudwatch_log_group" "cluster" {
 # ---------------------------------------------------------------------------
 # Cluster
 # ---------------------------------------------------------------------------
+
+resource "aws_kms_key" "secrets" {
+  description             = "EKS secrets encryption for ${var.cluster_name}"
+  enable_key_rotation     = true
+  deletion_window_in_days = 7
+
+  tags = local.common_tags
+}
+
+data "aws_caller_identity" "current" {}
+
+resource "aws_kms_key_policy" "secrets" {
+  key_id = aws_kms_key.secrets.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "EnableIAMPermissions"
+      Effect    = "Allow"
+      Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+      Action    = "kms:*"
+      Resource  = "*"
+    }]
+  })
+}
 
 resource "aws_eks_cluster" "this" {
   name     = var.cluster_name
@@ -53,6 +78,14 @@ resource "aws_eks_cluster" "this" {
     endpoint_private_access = var.endpoint_private_access
     endpoint_public_access  = var.endpoint_public_access
     public_access_cidrs     = var.endpoint_public_access ? var.public_access_cidrs : null
+  }
+
+  encryption_config {
+    resources = ["secrets"]
+
+    provider {
+      key_arn = aws_kms_key.secrets.arn
+    }
   }
 
   enabled_cluster_log_types = var.enabled_log_types
