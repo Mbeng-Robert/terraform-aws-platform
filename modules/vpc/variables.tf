@@ -44,7 +44,7 @@ variable "enable_flow_logs" {
 variable "flow_log_retention_days" {
   description = "Retention in days for the VPC flow log group."
   type        = number
-  default     = 30
+  default     = 365
 }
 
 variable "tags" {
