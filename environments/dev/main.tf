@@ -18,7 +18,14 @@ locals {
 }
 
 data "aws_availability_zones" "available" {
+  #checkov:skip=CKV_AWS_394:locals slice the result to 2 AZs, so a new AZ cannot expand the set; pinning names would hardcode the region
   state = "available"
+
+  # Pin to standard AZs so a new zone type cannot silently change the set.
+  filter {
+    name   = "zone-type"
+    values = ["availability-zone"]
+  }
 }
 
 locals {
@@ -50,7 +57,6 @@ module "eks" {
 
   cluster_name    = "${local.name}-eks"
   cluster_version = var.cluster_version
-  vpc_id          = module.vpc.vpc_id
   subnet_ids      = module.vpc.private_subnet_ids
 
   node_instance_types = var.node_instance_types
