@@ -80,6 +80,7 @@ data "aws_iam_policy_document" "ci_trust" {
 }
 
 data "aws_iam_policy_document" "ci_permissions" {
+  #checkov:skip=CKV_AWS_356:Only the read-only Describe/List statement uses "*"; those APIs do not support resource-level scoping
   # Remote state access - scoped to the state bucket only.
   statement {
     sid    = "TerraformStateBucket"
