@@ -83,11 +83,35 @@ resource "aws_vpc_security_group_egress_rule" "none" {
   cidr_ipv4         = "10.0.0.0/8"
 }
 
+# Enhanced Monitoring role - RDS assumes it to publish OS metrics.
+resource "aws_iam_role" "rds_monitoring" {
+  name = "${var.identifier}-rds-monitoring"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "monitoring.rds.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+
+  tags = local.common_tags
+}
+
+resource "aws_iam_role_policy_attachment" "rds_monitoring" {
+  role       = aws_iam_role.rds_monitoring.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
+}
+
 # ---------------------------------------------------------------------------
 # Instance
 # ---------------------------------------------------------------------------
 
 resource "aws_db_instance" "this" {
+  #checkov:skip=CKV_AWS_157:Multi-AZ is environment-controlled (prod true, dev single-AZ for cost)
+  #checkov:skip=CKV_AWS_293:Deletion protection is environment-controlled (prod true, dev teardown-friendly)
+  #checkov:skip=CKV_AWS_354:Performance Insights uses AWS-managed encryption; a CMK is optional hardening
   identifier = var.identifier
 
   engine         = "postgres"
@@ -112,6 +136,11 @@ resource "aws_db_instance" "this" {
   port                   = var.port
 
   publicly_accessible = false
+
+  iam_database_authentication_enabled = true
+  auto_minor_version_upgrade          = true
+  monitoring_interval                 = 60
+  monitoring_role_arn                 = aws_iam_role.rds_monitoring.arn
 
   backup_retention_period = var.backup_retention_period
   backup_window           = "03:00-04:00"
