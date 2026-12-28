@@ -16,6 +16,9 @@ locals {
 }
 
 resource "aws_s3_bucket" "state" {
+  #checkov:skip=CKV_AWS_144:State bucket is single-region by design; versioning is the rollback mechanism
+  #checkov:skip=CKV2_AWS_62:No event consumers for state objects; notifications would be noise
+  #checkov:skip=CKV_AWS_18:Access logging would need a second log bucket; CloudTrail covers API audit
   bucket        = var.bucket_name
   force_destroy = var.force_destroy
 
@@ -84,7 +87,28 @@ resource "aws_s3_bucket_policy" "state" {
   depends_on = [aws_s3_bucket_public_access_block.state]
 }
 
+# Expire old state versions after 90 days; current version never expires.
+resource "aws_s3_bucket_lifecycle_configuration" "state" {
+  bucket = aws_s3_bucket.state.id
+
+  rule {
+    id     = "expire-noncurrent-state-versions"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 90
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
 resource "aws_dynamodb_table" "locks" {
+  #checkov:skip=CKV_AWS_119:Lock table holds no data beyond lock IDs; AWS-managed encryption is proportionate
   name         = var.table_name
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "LockID"
