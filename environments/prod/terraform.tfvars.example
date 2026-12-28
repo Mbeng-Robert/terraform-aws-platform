@@ -1,0 +1,18 @@
+# Prod environment - copy to terraform.tfvars and adjust.
+# Prod differs from dev on purpose: one NAT gateway per AZ, bigger node
+# group, Multi-AZ RDS with a bigger instance, 7 days of backups,
+# deletion protection on, final snapshot on destroy.
+
+aws_region = "us-east-1"
+
+vpc_cidr        = "10.1.0.0/16"
+cluster_version = "1.30"
+
+node_instance_types = ["m5.large"]
+node_desired_size   = 3
+node_min_size       = 3
+node_max_size       = 6
+
+rds_instance_class          = "db.m5.large"
+rds_multi_az                = true
+rds_backup_retention_period = 7
