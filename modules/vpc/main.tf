@@ -16,6 +16,15 @@ resource "aws_vpc" "this" {
   })
 }
 
+# Lock down the VPC default security group: no rules, nothing uses it.
+resource "aws_default_security_group" "default" {
+  vpc_id = aws_vpc.this.id
+
+  tags = merge(local.common_tags, {
+    Name = "${var.name}-default-deny-all"
+  })
+}
+
 # ---------------------------------------------------------------------------
 # Tier 1 - public subnets: internet gateway, NAT gateways, load balancers
 # ---------------------------------------------------------------------------
@@ -34,7 +43,7 @@ resource "aws_subnet" "public" {
   vpc_id                  = aws_vpc.this.id
   cidr_block              = var.public_subnet_cidrs[count.index]
   availability_zone       = var.azs[count.index]
-  map_public_ip_on_launch = true
+  map_public_ip_on_launch = false # NAT/ALB get explicit addresses; nothing auto-exposes
 
   tags = merge(local.common_tags, {
     Name = "${var.name}-public-${var.azs[count.index]}"
@@ -189,6 +198,7 @@ resource "aws_db_subnet_group" "this" {
 # ---------------------------------------------------------------------------
 
 resource "aws_cloudwatch_log_group" "flow_logs" {
+  #checkov:skip=CKV_AWS_158:CloudWatch default encryption at rest; a CMK adds key-policy upkeep for flow logs
   count = var.enable_flow_logs ? 1 : 0
 
   name              = "/aws/vpc/flow-logs/${var.name}"
