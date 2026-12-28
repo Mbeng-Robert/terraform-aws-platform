@@ -9,11 +9,6 @@ variable "cluster_version" {
   default     = "1.30"
 }
 
-variable "vpc_id" {
-  description = "VPC the cluster lives in (from modules/vpc)."
-  type        = string
-}
-
 variable "subnet_ids" {
   description = "Private subnet IDs for the cluster control plane ENIs and worker nodes (from modules/vpc private_subnet_ids)."
   type        = list(string)
@@ -26,9 +21,9 @@ variable "endpoint_private_access" {
 }
 
 variable "endpoint_public_access" {
-  description = "Enable the public API server endpoint. True by default for developer access; restrict with public_access_cidrs, or set false for a fully private cluster."
+  description = "Enable the public API server endpoint. Private by default; enable only with public_access_cidrs restricted to known addresses."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "public_access_cidrs" {
@@ -46,7 +41,7 @@ variable "enabled_log_types" {
 variable "log_retention_days" {
   description = "Retention in days for the EKS control plane log group."
   type        = number
-  default     = 30
+  default     = 365
 }
 
 variable "node_group_name" {
