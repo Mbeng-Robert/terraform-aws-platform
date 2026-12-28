@@ -1,0 +1,17 @@
+# Dev environment - copy to terraform.tfvars and adjust.
+# Dev is deliberately small and cheap: one shared NAT gateway, small nodes,
+# single-AZ RDS, short backup retention.
+
+aws_region = "us-east-1"
+
+vpc_cidr        = "10.0.0.0/16"
+cluster_version = "1.30"
+
+node_instance_types = ["t3.medium"]
+node_desired_size   = 2
+node_min_size       = 1
+node_max_size       = 3
+
+rds_instance_class          = "db.t3.medium"
+rds_multi_az                = false
+rds_backup_retention_period = 1

@@ -1,0 +1,83 @@
+provider "aws" {
+  region = var.aws_region
+
+  default_tags {
+    tags = local.tags
+  }
+}
+
+locals {
+  environment = "dev"
+  name        = "platform-${local.environment}"
+
+  tags = {
+    Project     = "terraform-aws-platform"
+    Environment = local.environment
+    ManagedBy   = "terraform"
+  }
+}
+
+data "aws_availability_zones" "available" {
+  state = "available"
+}
+
+locals {
+  azs = slice(data.aws_availability_zones.available.names, 0, 2)
+}
+
+module "vpc" {
+  source = "../../modules/vpc"
+
+  name                 = local.name
+  cidr_block           = var.vpc_cidr
+  azs                  = local.azs
+  public_subnet_cidrs  = [cidrsubnet(var.vpc_cidr, 8, 0), cidrsubnet(var.vpc_cidr, 8, 1)]
+  private_subnet_cidrs = [cidrsubnet(var.vpc_cidr, 8, 10), cidrsubnet(var.vpc_cidr, 8, 11)]
+  database_subnet_cidrs = [
+    cidrsubnet(var.vpc_cidr, 8, 20),
+    cidrsubnet(var.vpc_cidr, 8, 21)
+  ]
+
+  # Dev cost saving: one NAT gateway shared by both AZs.
+  # Prod uses one NAT per AZ (see environments/prod).
+  single_nat_gateway = true
+
+  tags = local.tags
+}
+
+module "eks" {
+  source = "../../modules/eks"
+
+  cluster_name    = "${local.name}-eks"
+  cluster_version = var.cluster_version
+  vpc_id          = module.vpc.vpc_id
+  subnet_ids      = module.vpc.private_subnet_ids
+
+  node_instance_types = var.node_instance_types
+  node_desired_size   = var.node_desired_size
+  node_min_size       = var.node_min_size
+  node_max_size       = var.node_max_size
+
+  tags = local.tags
+}
+
+module "rds" {
+  source = "../../modules/rds"
+
+  identifier              = "${local.name}-postgres"
+  instance_class          = var.rds_instance_class
+  multi_az                = var.rds_multi_az
+  backup_retention_period = var.rds_backup_retention_period
+
+  db_subnet_group_name = module.vpc.database_subnet_group_name
+  vpc_id               = module.vpc.vpc_id
+
+  # Only the EKS control-plane/cluster security group may reach PostgreSQL.
+  allowed_security_group_ids = [module.eks.cluster_security_group_id]
+
+  # Dev convenience: allow tearing the stack down without manual steps.
+  deletion_protection = false
+  skip_final_snapshot = true
+
+  tags = local.tags
+}
